@@ -32,7 +32,10 @@ void main() {
   print(variableLessThanTen);
   variableLessThanTen = addOne(variableLessThanTen);
 
+  const String stringAh = '';
+
   /// Assume input comes in the value of which we don't know
+  @Refinement(identifier: 'x', predicate: 'baba$stringAh')
   final int number = int.parse(stdin.readLineSync()!);
 
   if (number > 0) {
@@ -146,5 +149,6 @@ class FunctionRefinement extends Refinement {
   /// The value is the identifier that will be used in predicates
   final Map<String, String>? namedParameters;
   final String returnIdentifier;
+  @override
   final String predicate;
 }
