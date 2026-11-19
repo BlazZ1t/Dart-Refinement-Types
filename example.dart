@@ -5,7 +5,7 @@ import 'dart:io';
 typedef nat = int;
 
 /// This means that a variable with type shortList
-/// (which is a List<T>) should be shorter than 10
+/// (which is a List&lt;T&gt;) should be shorter than 10
 ///
 /// We will accept polymorphism of the List and we will allow it
 /// to accept any type. At compile time we check whether the type
@@ -141,8 +141,8 @@ class FunctionRefinement extends Refinement {
     this.parameters = const [],
     this.namedParameters,
     required this.returnIdentifier,
-    required this.predicate,
-  }) : super(predicate: predicate, identifier: returnIdentifier);
+    required super.predicate,
+  }) : super(identifier: returnIdentifier);
 
   /// Doesn't matter what names are given to the parameters, since named
   /// parameters are always in the same order they are just substitutions
@@ -154,6 +154,4 @@ class FunctionRefinement extends Refinement {
   /// The value is the identifier that will be used in predicates
   final Map<String, String>? namedParameters;
   final String returnIdentifier;
-  @override
-  final String predicate;
 }
