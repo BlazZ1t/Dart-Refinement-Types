@@ -26,7 +26,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case BinaryOperator.logicalAnd:
         if (leftOperandType != PredicateType.boolean ||
             rightOperandType != PredicateType.boolean) {
-          errors.add(
+          _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
@@ -38,9 +38,10 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
         }
       case BinaryOperator.equal:
       case BinaryOperator.notEqual:
-        if (leftOperandType == PredicateType.list ||
-            rightOperandType == PredicateType.list) {
-          errors.add(
+        if ((leftOperandType == PredicateType.list ||
+                rightOperandType == PredicateType.list) ||
+            leftOperandType != rightOperandType) {
+          _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
@@ -56,7 +57,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case BinaryOperator.greaterThanOrEqual:
         if (leftOperandType != PredicateType.integer ||
             rightOperandType != PredicateType.integer) {
-          errors.add(
+          _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
@@ -73,7 +74,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case BinaryOperator.remainder:
         if (leftOperandType != PredicateType.integer ||
             rightOperandType != PredicateType.integer) {
-          errors.add(
+          _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
@@ -97,7 +98,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
     final identifierDartType = context.symbols[name];
 
     if (identifierDartType == null) {
-      errors.add(
+      _errors.add(
         PredicateAnalysisError(
           code: PredicateAnalysisErrorCode.undefinedIdentifier,
           expression: expression,
@@ -111,7 +112,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
     } else if (identifierDartType.isDartCoreList) {
       return PredicateType.list;
     } else {
-      errors.add(
+      _errors.add(
         PredicateAnalysisError(
           code: PredicateAnalysisErrorCode.unsupportedIdentifierType,
           expression: expression,
@@ -130,7 +131,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
   PredicateType visitLengthExpression(LengthExpression expression) {
     final expressionIdentitifierType = visit(expression.identifier);
     if (expressionIdentitifierType != PredicateType.list) {
-      errors.add(
+      _errors.add(
         PredicateAnalysisError(
           code: PredicateAnalysisErrorCode.lengthRequiresList,
           expression: expression,
@@ -148,7 +149,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
     switch (expression.operator) {
       case UnaryOperator.logicalNot:
         if (operandType != PredicateType.boolean) {
-          errors.add(
+          _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidUnaryOperand,
               expression: expression,
@@ -161,7 +162,7 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case UnaryOperator.positive:
       case UnaryOperator.negate:
         if (operandType != PredicateType.integer) {
-          errors.add(
+          _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidUnaryOperand,
               expression: expression,
