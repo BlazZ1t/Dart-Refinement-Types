@@ -1,4 +1,4 @@
-import 'example.dart';
+import '../example.dart';
 
 void main(List<String> args) {
   @Refinement(identifier: 'x', predicate: 'x == true')

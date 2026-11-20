@@ -37,10 +37,8 @@ void main() {
   // This is actually unsafe.
   variableLessThanTen = addOne(variableLessThanTen);
 
-  const String stringAh = '';
-
   /// Assume input comes in the value of which we don't know
-  @Refinement(identifier: 'x', predicate: 'baba$stringAh')
+  @Refinement(identifier: 'x', predicate: 'x < ')
   final int number = int.parse(stdin.readLineSync()!);
 
   if (number > 0) {

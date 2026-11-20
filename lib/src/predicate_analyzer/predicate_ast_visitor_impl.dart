@@ -26,10 +26,15 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case BinaryOperator.logicalAnd:
         if (leftOperandType != PredicateType.boolean ||
             rightOperandType != PredicateType.boolean) {
+          final invalidType = leftOperandType == PredicateType.boolean
+              ? rightOperandType
+              : leftOperandType;
           _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
+              expected: PredicateType.boolean,
+              actual: invalidType,
             ),
           );
           return PredicateType.invalid;
@@ -38,13 +43,17 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
         }
       case BinaryOperator.equal:
       case BinaryOperator.notEqual:
-        if ((leftOperandType == PredicateType.list ||
-                rightOperandType == PredicateType.list) ||
-            leftOperandType != rightOperandType) {
+        if (leftOperandType != PredicateType.integer ||
+            rightOperandType != PredicateType.integer) {
+          final invalidType = leftOperandType == PredicateType.integer
+              ? rightOperandType
+              : leftOperandType;
           _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
+              expected: PredicateType.integer,
+              actual: invalidType,
             ),
           );
           return PredicateType.invalid;
@@ -57,10 +66,15 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case BinaryOperator.greaterThanOrEqual:
         if (leftOperandType != PredicateType.integer ||
             rightOperandType != PredicateType.integer) {
+          final invalidType = leftOperandType == PredicateType.integer
+              ? rightOperandType
+              : leftOperandType;
           _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
+              expected: PredicateType.integer,
+              actual: invalidType,
             ),
           );
           return PredicateType.invalid;
@@ -74,10 +88,15 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
       case BinaryOperator.remainder:
         if (leftOperandType != PredicateType.integer ||
             rightOperandType != PredicateType.integer) {
+          final invalidType = leftOperandType == PredicateType.integer
+              ? rightOperandType
+              : leftOperandType;
           _errors.add(
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidBinaryOperands,
               expression: expression,
+              expected: PredicateType.integer,
+              actual: invalidType,
             ),
           );
           return PredicateType.invalid;
@@ -135,6 +154,8 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
         PredicateAnalysisError(
           code: PredicateAnalysisErrorCode.lengthRequiresList,
           expression: expression,
+          expected: PredicateType.list,
+          actual: expressionIdentitifierType,
         ),
       );
       return PredicateType.invalid;
@@ -153,6 +174,8 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidUnaryOperand,
               expression: expression,
+              expected: PredicateType.boolean,
+              actual: operandType,
             ),
           );
           return PredicateType.invalid;
@@ -166,6 +189,8 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
             PredicateAnalysisError(
               code: PredicateAnalysisErrorCode.invalidUnaryOperand,
               expression: expression,
+              expected: PredicateType.integer,
+              actual: operandType,
             ),
           );
           return PredicateType.invalid;
