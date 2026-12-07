@@ -19,7 +19,7 @@ class FunctionRefinement extends Refinement {
   const FunctionRefinement({
     this.parameters = const [],
     this.namedParameters,
-    required this.returnIdentifier,
+    this.returnIdentifier = '',
     required super.predicate,
   }) : super(identifier: returnIdentifier);
 
@@ -30,5 +30,6 @@ class FunctionRefinement extends Refinement {
   final Map<String, String>? namedParameters;
 
   /// The name used to refer to the return value in the predicate.
+  /// An empty string leaves the return value unbound.
   final String returnIdentifier;
 }

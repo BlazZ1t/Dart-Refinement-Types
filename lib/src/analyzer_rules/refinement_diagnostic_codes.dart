@@ -25,10 +25,31 @@ abstract final class RefinementDiagnosticCodes {
     severity: DiagnosticSeverity.WARNING,
   );
 
+  static const positionalParameterCountMismatch = LintCode(
+    'function_refinement_positional_count_mismatch',
+    'Expected: {0} positional parameters. Recieved: {1}',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
+  static const namedParameterNotDefined = LintCode(
+    'function_refinement_unknown_named_parameter',
+    'Undefined named parameter: {0}',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
+  static const duplicateIdentifier = LintCode(
+    'function_refinement_duplicate_identifier',
+    'Function refinement contains duplicate identifier: {0}',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
   static const all = [
     wrongRefinement,
     interpolationNotAllowed,
     invalidPredicate,
     predicateMustBeBoolean,
+    positionalParameterCountMismatch,
+    namedParameterNotDefined,
+    duplicateIdentifier,
   ];
 }
