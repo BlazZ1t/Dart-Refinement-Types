@@ -1,4 +1,6 @@
-import '../example.dart';
+import 'package:dart_refinement_types/dart_refinement_types.dart';
+
+import '../example/example.dart' show nat;
 
 void main(List<String> args) {
   @Refinement(identifier: 'x', predicate: 'x == true')

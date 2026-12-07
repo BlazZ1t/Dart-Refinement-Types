@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:dart_refinement_types/dart_refinement_types.dart';
+
 /// This means that a variable with type nat should be greater than 0
 @Refinement(identifier: 'x', predicate: 'x > 0')
 typedef nat = int;
@@ -110,46 +112,4 @@ void main() {
 )
 int addOne(nat x, {nat? z}) {
   return x + (z ?? 1);
-}
-
-/// Strings as parameters because there's no reasonable way to pass
-/// declarations/expressions as parameters.
-///
-/// The analyzer already knows what is being annotated (we can get the type
-/// and the name from there). Identifier is just an inner name for a variable
-/// we're using, so for example we can do:
-///
-/// ```
-/// @Refinement('x', 'x > 0')
-/// int y;
-/// ```
-///
-/// And the analyzer will now that `x` in this scenario is just a substitution
-/// for `y` or any other identifier for that matter
-class Refinement {
-  const Refinement({required this.identifier, required this.predicate});
-  final String identifier;
-  final String predicate;
-}
-
-/// This will check at compile time whether parameters passed to the annotation
-/// match with the parameters in actual function being annotated
-class FunctionRefinement extends Refinement {
-  const FunctionRefinement({
-    this.parameters = const [],
-    this.namedParameters,
-    required this.returnIdentifier,
-    required super.predicate,
-  }) : super(identifier: returnIdentifier);
-
-  /// Doesn't matter what names are given to the parameters, since named
-  /// parameters are always in the same order they are just substitutions
-  /// similarly to how identifier works in [Refinement]
-  final List<String> parameters;
-
-  /// The key is the actual parameter name in the function declaration.
-  ///
-  /// The value is the identifier that will be used in predicates
-  final Map<String, String>? namedParameters;
-  final String returnIdentifier;
 }

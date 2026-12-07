@@ -1,8 +1,4 @@
-/// Support for doing something awesome.
-///
-/// More dartdocs go here.
+/// Annotations for declaring refinement predicates.
 library;
 
-export 'src/dart_refinement_types_base.dart';
-
-// TODO: Export any libraries intended for clients of this package.
+export 'src/refinement.dart';

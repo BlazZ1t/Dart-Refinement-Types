@@ -22,4 +22,25 @@ final class PredicateAnalysisError {
   final PredicateExpression expression;
   final PredicateType? expected;
   final PredicateType? actual;
+
+  @override
+  String toString() {
+    final expected = this.expected?.name;
+    final actual = this.actual?.name;
+
+    return switch (code) {
+      PredicateAnalysisErrorCode.undefinedIdentifier =>
+        '`$expression` is not defined.',
+      PredicateAnalysisErrorCode.unsupportedIdentifierType =>
+        '`$expression` has an unsupported type.',
+      PredicateAnalysisErrorCode.invalidUnaryOperand =>
+        '`$expression` expects $expected, but received $actual.',
+      PredicateAnalysisErrorCode.invalidBinaryOperands =>
+        '`$expression` expects $expected operands, but received $actual.',
+      PredicateAnalysisErrorCode.lengthRequiresList =>
+        '`length` expects a list, but received $actual.',
+      PredicateAnalysisErrorCode.predicateMustBeBoolean =>
+        'The predicate must evaluate to a boolean value.',
+    };
+  }
 }

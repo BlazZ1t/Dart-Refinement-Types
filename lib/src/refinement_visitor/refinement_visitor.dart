@@ -10,9 +10,7 @@ import 'package:dart_refinement_types/src/analyzer_rules/refinement_diagnostic_c
 import 'package:dart_refinement_types/src/exceptions/predicate_analyzer_exception.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_analysis_context.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_analyzer.dart';
-import 'package:dart_refinement_types/src/predicate_analyzer/predicate_error.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_type.dart';
-import 'package:dart_refinement_types/src/predicate_parser/predicate_ast/predicate_ast.dart';
 import 'package:dart_refinement_types/src/predicate_parser/predicate_parser.dart';
 
 class RefinementVisitor extends SimpleAstVisitor<void> {
@@ -23,134 +21,120 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitAnnotation(Annotation node) {
-    bool isFunctionRefinement;
     final element = node.element;
-    if (element is ConstructorElement &&
-        (element.enclosingElement.name == 'Refinement' ||
-            element.enclosingElement.name == 'FunctionRefinement')) {
-      isFunctionRefinement =
-          element.enclosingElement.name == 'FunctionRefinement';
+    if (element is! ConstructorElement) return;
 
-      final annotatedNote = node.parent;
+    final name = element.enclosingElement.name;
+    if (name != 'Refinement' && name != 'FunctionRefinement') return;
 
-      if (annotatedNote is VariableDeclarationList ||
-          annotatedNote is TypeAlias) {
-        if (isFunctionRefinement) {
-          rule.reportAtNode(
-            node,
-            diagnosticCode: RefinementDiagnosticCodes.wrongRefinement,
-          );
-          return;
-        }
-        DartType? dartType;
-        if (annotatedNote is TypeAlias) {
-          final element = annotatedNote.declaredFragment?.element;
-          if (element is TypeAliasElement) {
-            dartType = element.aliasedType;
-          }
-        } else if (annotatedNote is VariableDeclarationList) {
-          DartType? multiVariableDeclarationType;
-          final variables = annotatedNote.variables;
-          for (final VariableDeclaration variable in variables) {
-            final element = variable.declaredFragment?.element;
+    final target = node.parent;
+    if (name == 'Refinement' &&
+        (target is VariableDeclarationList || target is TypeAlias)) {
+      _analyzeValueRefinement(node, target);
+      return;
+    }
 
-            if (multiVariableDeclarationType == null) {
-              if (element != null) {
-                multiVariableDeclarationType = element.type;
-              }
-            } else {
-              if (element != null &&
-                  multiVariableDeclarationType != element.type) {
-                throw Exception();
-              }
-            }
-          }
-          dartType = multiVariableDeclarationType;
-        } else {
-          throw UnexpectedAstNode(
-            'Node other than type alias or variable declaration',
-          );
-        }
+    if (name == 'FunctionRefinement' && target is FunctionDeclaration) {
+      return;
+    }
 
-        final arguments = node.arguments?.arguments;
+    rule.reportAtNode(
+      node,
+      diagnosticCode: RefinementDiagnosticCodes.wrongRefinement,
+    );
+  }
 
-        if (arguments == null) return;
+  void _analyzeValueRefinement(Annotation node, AstNode target) {
+    final dartType = _resolveValueType(target);
+    final identifier = _namedArgument(node, 'identifier');
+    final symbols = identifier is SimpleStringLiteral && dartType != null
+        ? {identifier.value: dartType}
+        : null;
 
-        Map<String, DartType>? identifierLiteral;
-        PredicateExpression? predicateAst;
-        SimpleStringLiteral? predicateLiteral;
+    _analyzePredicate(node, symbols);
+  }
 
-        for (final argument in arguments) {
-          if (argument is NamedArgument) {
-            final name = argument.name.lexeme;
-            final expression = argument.argumentExpression;
+  DartType? _resolveValueType(AstNode target) {
+    if (target is TypeAlias) {
+      final element = target.declaredFragment?.element;
+      return element is TypeAliasElement ? element.aliasedType : null;
+    }
 
-            if (name == 'identifier' &&
-                expression is SimpleStringLiteral &&
-                dartType != null) {
-              identifierLiteral = {expression.value: dartType};
-            }
-            if (name == 'predicate') {
-              if (expression is SimpleStringLiteral) {
-                predicateLiteral = expression;
-                predicateAst = PredicateParser.parsePredicateString(
-                  expression.value,
-                );
-                _writePredicateAst(predicateAst, node.offset);
-              } else if (expression is StringInterpolation) {
-                rule.reportAtNode(
-                  expression,
-                  diagnosticCode:
-                      RefinementDiagnosticCodes.interpolationNotAllowed,
-                );
-                return;
-              } else {
-                return;
-              }
-            }
-          }
-        }
-        if (predicateAst == null || identifierLiteral == null) {
-          throw MissingRefinementParametersException(
-            "Missing ${predicateAst == null ? 'predicate' : 'identifier'}",
-          );
-        }
-        final predicateContext = PredicateAnalysisContext(
-          symbols: identifierLiteral,
-          typeSystem: context.typeSystem,
-          typeProvider: context.typeProvider,
-        );
-        final predicateResult = PredicateAnalyzer.analyzePredicate(
-          predicateContext,
-          predicateAst,
-        );
-        for (final error in predicateResult.errors) {
-          rule.reportAtNode(
-            predicateLiteral,
-            diagnosticCode: RefinementDiagnosticCodes.invalidPredicate,
-            arguments: [_predicateErrorMessage(error)],
-          );
-        }
-        if (predicateResult.isValid &&
-            predicateResult.rootType != PredicateType.boolean) {
-          rule.reportAtNode(
-            predicateLiteral,
-            diagnosticCode: RefinementDiagnosticCodes.predicateMustBeBoolean,
-          );
-        }
-      } else if (annotatedNote is FunctionDeclaration) {
-        if (!isFunctionRefinement) {
-          rule.reportAtNode(
-            node,
-            diagnosticCode: RefinementDiagnosticCodes.wrongRefinement,
-          );
-        }
-      } else {
-        rule.reportAtNode(
-          node,
-          diagnosticCode: RefinementDiagnosticCodes.wrongRefinement,
-        );
+    if (target is! VariableDeclarationList) {
+      throw const UnexpectedAstNode(
+        'Node other than type alias or variable declaration',
+      );
+    }
+
+    DartType? declarationType;
+    for (final variable in target.variables) {
+      final type = variable.declaredFragment?.element.type;
+      if (type == null) continue;
+
+      if (declarationType != null && declarationType != type) {
+        throw Exception();
       }
+      declarationType = type;
+    }
+    return declarationType;
+  }
+
+  Expression? _namedArgument(Annotation node, String name) {
+    final arguments = node.arguments?.arguments;
+    if (arguments == null) return null;
+
+    for (final argument in arguments) {
+      if (argument is NamedArgument && argument.name.lexeme == name) {
+        return argument.argumentExpression;
+      }
+    }
+    return null;
+  }
+
+  void _analyzePredicate(Annotation node, Map<String, DartType>? symbols) {
+    if (node.arguments == null) return;
+
+    final predicate = _namedArgument(node, 'predicate');
+    if (predicate == null) {
+      throw const MissingRefinementParametersException('Missing predicate');
+    }
+    if (predicate is StringInterpolation) {
+      rule.reportAtNode(
+        predicate,
+        diagnosticCode: RefinementDiagnosticCodes.interpolationNotAllowed,
+      );
+      return;
+    }
+    if (predicate is! SimpleStringLiteral) return;
+
+    final predicateAst = PredicateParser.parsePredicateString(predicate.value);
+    _writePredicateAst(predicateAst, node.offset);
+    if (symbols == null) {
+      throw const MissingRefinementParametersException('Missing identifier');
+    }
+
+    final predicateContext = PredicateAnalysisContext(
+      symbols: symbols,
+      typeSystem: context.typeSystem,
+      typeProvider: context.typeProvider,
+    );
+    final predicateResult = PredicateAnalyzer.analyzePredicate(
+      predicateContext,
+      predicateAst,
+    );
+    for (final error in predicateResult.errors) {
+      rule.reportAtNode(
+        predicate,
+        diagnosticCode: RefinementDiagnosticCodes.invalidPredicate,
+        arguments: [error.toString()],
+      );
+    }
+    if (predicateResult.isValid &&
+        predicateResult.rootType != PredicateType.boolean) {
+      rule.reportAtNode(
+        predicate,
+        diagnosticCode: RefinementDiagnosticCodes.predicateMustBeBoolean,
+      );
     }
   }
 
@@ -171,25 +155,5 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     } on FileSystemException {
       // Debug logging must never interrupt analysis.
     }
-  }
-
-  String _predicateErrorMessage(PredicateAnalysisError error) {
-    final expected = error.expected?.name;
-    final actual = error.actual?.name;
-
-    return switch (error.code) {
-      PredicateAnalysisErrorCode.undefinedIdentifier =>
-        '`${error.expression}` is not defined.',
-      PredicateAnalysisErrorCode.unsupportedIdentifierType =>
-        '`${error.expression}` has an unsupported type.',
-      PredicateAnalysisErrorCode.invalidUnaryOperand =>
-        '`${error.expression}` expects $expected, but received $actual.',
-      PredicateAnalysisErrorCode.invalidBinaryOperands =>
-        '`${error.expression}` expects $expected operands, but received $actual.',
-      PredicateAnalysisErrorCode.lengthRequiresList =>
-        '`length` expects a list, but received $actual.',
-      PredicateAnalysisErrorCode.predicateMustBeBoolean =>
-        'The predicate must evaluate to a boolean value.',
-    };
   }
 }
