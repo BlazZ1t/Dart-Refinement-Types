@@ -40,7 +40,7 @@ void main() {
   variableLessThanTen = addOne(variableLessThanTen);
 
   /// Assume input comes in the value of which we don't know
-  @Refinement(identifier: 'x', predicate: 'x < ')
+  @Refinement(identifier: 'x', predicate: 'x < 10')
   final int number = int.parse(stdin.readLineSync()!);
 
   if (number > 0) {
@@ -108,7 +108,7 @@ void main() {
   parameters: ['x'],
   namedParameters: {'z': 'innerIdentifier'},
   returnIdentifier: 'y',
-  predicate: 'y > x && x + innerIdentifier == y',
+  predicate: 'y > x && x + innerIdentifier',
 )
 int addOne(nat x, {nat? z}) {
   return x + (z ?? 1);

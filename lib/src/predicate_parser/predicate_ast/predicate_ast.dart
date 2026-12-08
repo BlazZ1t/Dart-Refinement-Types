@@ -95,6 +95,8 @@ enum BinaryOperator {
 final class _PredicateAstStringVisitor extends PredicateAstVisitor<String> {
   const _PredicateAstStringVisitor();
 
+  static const _unaryPrecedence = 7;
+
   @override
   String visitIntegerLiteral(IntegerLiteral expression) {
     return expression.value.toString();
@@ -112,17 +114,48 @@ final class _PredicateAstStringVisitor extends PredicateAstVisitor<String> {
 
   @override
   String visitLengthExpression(LengthExpression expression) {
-    return '(length ${visit(expression.identifier)})';
+    return 'length(${visit(expression.identifier)})';
   }
 
   @override
   String visitUnaryExpression(UnaryExpression expression) {
-    return '(${expression.operator.symbol} ${visit(expression.operand)})';
+    final operand = _formatOperand(expression.operand, _unaryPrecedence);
+    return '${expression.operator.symbol}$operand';
   }
 
   @override
   String visitBinaryExpression(BinaryExpression expression) {
-    return '(${expression.operator.symbol} '
-        '${visit(expression.left)} ${visit(expression.right)})';
+    final precedence = _binaryPrecedence(expression.operator);
+    final left = _formatOperand(expression.left, precedence);
+    // Binary operators are left-associative, so an equally tight right operand
+    // needs parentheses to preserve the tree's grouping.
+    final right = _formatOperand(expression.right, precedence + 1);
+    return '$left ${expression.operator.symbol} $right';
+  }
+
+  String _formatOperand(PredicateExpression expression, int minimumPrecedence) {
+    final formatted = visit(expression);
+    if (expression is BinaryExpression &&
+        _binaryPrecedence(expression.operator) < minimumPrecedence) {
+      return '($formatted)';
+    }
+    return formatted;
+  }
+
+  // Matches the operator precedence in RefinementPredicate.g4.
+  int _binaryPrecedence(BinaryOperator operator) {
+    return switch (operator) {
+      BinaryOperator.logicalOr => 1,
+      BinaryOperator.logicalAnd => 2,
+      BinaryOperator.equal || BinaryOperator.notEqual => 3,
+      BinaryOperator.lessThan ||
+      BinaryOperator.lessThanOrEqual ||
+      BinaryOperator.greaterThan ||
+      BinaryOperator.greaterThanOrEqual => 4,
+      BinaryOperator.add || BinaryOperator.subtract => 5,
+      BinaryOperator.multiply ||
+      BinaryOperator.divide ||
+      BinaryOperator.remainder => 6,
+    };
   }
 }
