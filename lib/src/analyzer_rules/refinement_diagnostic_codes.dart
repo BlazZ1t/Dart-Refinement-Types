@@ -27,7 +27,7 @@ abstract final class RefinementDiagnosticCodes {
 
   static const positionalParameterCountMismatch = LintCode(
     'function_refinement_positional_count_mismatch',
-    'Expected: {0} positional parameters. Recieved: {1}',
+    'Expected {0} positional parameter aliases, received {1}.',
     severity: DiagnosticSeverity.WARNING,
   );
 
@@ -43,6 +43,12 @@ abstract final class RefinementDiagnosticCodes {
     severity: DiagnosticSeverity.WARNING,
   );
 
+  static const invalidIdentifier = LintCode(
+    'function_refinement_invalid_identifier',
+    'Invalid function refinement identifier: "{0}".',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
   static const all = [
     wrongRefinement,
     interpolationNotAllowed,
@@ -50,6 +56,7 @@ abstract final class RefinementDiagnosticCodes {
     predicateMustBeBoolean,
     positionalParameterCountMismatch,
     namedParameterNotDefined,
+    invalidIdentifier,
     duplicateIdentifier,
   ];
 }

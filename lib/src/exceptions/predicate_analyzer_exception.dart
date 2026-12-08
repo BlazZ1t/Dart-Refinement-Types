@@ -11,3 +11,10 @@ final class MissingRefinementParametersException
 final class UnexpectedAstNode extends PredicateAnalyzerException {
   const UnexpectedAstNode(super.message);
 }
+
+final class PredicateSyntaxException extends PredicateAnalyzerException {
+  const PredicateSyntaxException(super.message);
+
+  @override
+  String toString() => 'PredicateSyntaxException: $message';
+}

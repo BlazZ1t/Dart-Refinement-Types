@@ -4,6 +4,7 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dart_refinement_types/src/analyzer_rules/refinement_diagnostic_codes.dart';
@@ -11,31 +12,49 @@ import 'package:dart_refinement_types/src/exceptions/predicate_analyzer_exceptio
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_analysis_context.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_analyzer.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_type.dart';
+import 'package:dart_refinement_types/src/predicate_parser/predicate_ast/predicate_ast.dart';
 import 'package:dart_refinement_types/src/predicate_parser/predicate_parser.dart';
 
 class RefinementVisitor extends SimpleAstVisitor<void> {
   RefinementVisitor({required this.rule, required this.context});
+
+  static const _annotationLibrary =
+      'package:dart_refinement_types/src/refinement.dart';
 
   final MultiAnalysisRule rule;
   final RuleContext context;
 
   @override
   void visitAnnotation(Annotation node) {
-    final element = node.element;
-    if (element is! ConstructorElement) return;
+    final annotation = node.elementAnnotation?.computeConstantValue();
+    if (annotation == null) return;
+    final type = annotation.type;
+    if (type is! InterfaceType ||
+        type.element.library.uri.toString() != _annotationLibrary) {
+      return;
+    }
 
-    final name = element.enclosingElement.name;
+    final name = type.element.name;
     if (name != 'Refinement' && name != 'FunctionRefinement') return;
+
+    // Constant evaluation can retain a constructor call with missing arguments.
+    if (annotation.constructorInvocation case final invocation?) {
+      final arguments = invocation.namedArguments;
+      if (!arguments.containsKey('predicate') ||
+          name == 'Refinement' && !arguments.containsKey('identifier')) {
+        return;
+      }
+    }
 
     final target = node.parent;
     if (name == 'Refinement' &&
         (target is VariableDeclarationList || target is TypeAlias)) {
-      _analyzeValueRefinement(node, target);
+      _analyzeValueRefinement(node, target, annotation);
       return;
     }
 
     if (name == 'FunctionRefinement' && target is FunctionDeclaration) {
-      _analyzeFunctionRefinement(node, target);
+      _analyzeFunctionRefinement(node, target, annotation);
       return;
     }
 
@@ -45,119 +64,138 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     );
   }
 
-  void _analyzeFunctionRefinement(Annotation node, FunctionDeclaration target) {
+  void _analyzeFunctionRefinement(
+    Annotation node,
+    FunctionDeclaration target,
+    DartObject annotation,
+  ) {
     final element = target.declaredFragment?.element;
-    final returnType = element?.returnType;
+    if (element == null) return;
 
-    final Map<String, DartType> astNamedParameters = {};
-    final List<DartType> astPositionalParametersTypes = [];
-    final astParameters = element?.formalParameters;
-    if (astParameters != null) {
-      for (var parameter in astParameters) {
-        if (parameter.isNamed) {
-          astNamedParameters[parameter.name!] = parameter.type;
-        } else if (parameter.isPositional) {
-          astPositionalParametersTypes.add(parameter.type);
-        }
+    final namedTypes = <String, DartType>{};
+    final positionalTypes = <DartType>[];
+    for (final parameter in element.formalParameters) {
+      if (parameter.isPositional) {
+        positionalTypes.add(parameter.type);
+      } else if (parameter.name case final String name) {
+        namedTypes[name] = parameter.type;
       }
     }
 
-    final annotation = node.elementAnnotation?.computeConstantValue();
-    final parameters = annotation?.getField('parameters')?.toListValue();
-    final named = annotation?.getField('namedParameters')?.toMapValue();
-
-    final positionalParameterIdentifiers = [
-      for (final parameter in parameters ?? const [])
-        if (parameter.toStringValue() case final String identifier) identifier,
-    ];
-
-    if (positionalParameterIdentifiers.length !=
-        astPositionalParametersTypes.length) {
+    final positional =
+        annotation.getField('parameters')?.toListValue() ??
+        (throw const MissingRefinementParametersException(
+          'Missing parameters',
+        ));
+    final named = annotation.getField('namedParameters')?.toMapValue();
+    final returnIdentifier =
+        annotation.getField('returnIdentifier')?.toStringValue() ??
+        (throw const MissingRefinementParametersException(
+          'Missing return identifier',
+        ));
+    final positionalArgument = _namedArgument(node, 'parameters');
+    if (positional.length != positionalTypes.length) {
       rule.reportAtNode(
-        node,
+        positionalArgument ?? node,
         diagnosticCode:
             RefinementDiagnosticCodes.positionalParameterCountMismatch,
-        arguments: [
-          astPositionalParametersTypes.length,
-          positionalParameterIdentifiers.length,
-        ],
+        arguments: [positionalTypes.length, positional.length],
       );
       return;
     }
 
-    final identifiers = <String>{};
+    final symbols = <String, DartType>{};
+    var hasBindingErrors = false;
+    void bind(String identifier, DartType type, AstNode location) {
+      final diagnosticCode = !PredicateParser.isIdentifier(identifier)
+          ? RefinementDiagnosticCodes.invalidIdentifier
+          : symbols.containsKey(identifier)
+          ? RefinementDiagnosticCodes.duplicateIdentifier
+          : null;
+      if (diagnosticCode != null) {
+        hasBindingErrors = true;
+        rule.reportAtNode(
+          location,
+          diagnosticCode: diagnosticCode,
+          arguments: [identifier],
+        );
+        return;
+      }
+      symbols[identifier] = type;
+    }
 
-    bool registerIdentifier(String identifier) {
-      if (identifiers.add(identifier)) return true;
-
-      rule.reportAtNode(
-        node,
-        diagnosticCode: RefinementDiagnosticCodes.duplicateIdentifier,
-        arguments: [identifier],
+    if (returnIdentifier.isNotEmpty) {
+      bind(
+        returnIdentifier,
+        element.returnType,
+        _namedArgument(node, 'returnIdentifier') ?? node,
       );
-      return false;
     }
 
-    final Map<String, DartType> positionalParametersMap = {};
-
-    for (int i = 0; i < astPositionalParametersTypes.length; i++) {
-      final identifier = positionalParameterIdentifiers[i];
-      if (identifier == '_' || !registerIdentifier(identifier)) continue;
-      positionalParametersMap[identifier] = astPositionalParametersTypes[i];
+    final positionalExpressions =
+        positionalArgument is ListLiteral &&
+            positionalArgument.elements.length == positional.length &&
+            positionalArgument.elements.every((entry) => entry is Expression)
+        ? positionalArgument.elements
+        : null;
+    for (var i = 0; i < positional.length; i++) {
+      final identifier = positional[i].toStringValue();
+      if (identifier == null) return;
+      if (identifier == '_') continue;
+      bind(
+        identifier,
+        positionalTypes[i],
+        positionalExpressions?[i] ?? positionalArgument ?? node,
+      );
     }
 
-    final Map<String, DartType> namedParametersMap = {};
     if (named != null) {
+      final namedArgument = _namedArgument(node, 'namedParameters');
+      final namedEntries = <String, MapLiteralEntry>{
+        if (namedArgument is SetOrMapLiteral)
+          for (final entry
+              in namedArgument.elements.whereType<MapLiteralEntry>())
+            if (entry.key case StringLiteral(:final stringValue?))
+              stringValue: entry,
+      };
       for (final entry in named.entries) {
         final name = entry.key?.toStringValue();
         final identifier = entry.value?.toStringValue();
-        if (name == null || identifier == null) continue;
+        if (name == null || identifier == null) return;
 
-        final type = astNamedParameters[name];
+        final literalEntry = namedEntries[name];
+        final type = namedTypes[name];
         if (type == null) {
+          hasBindingErrors = true;
           rule.reportAtNode(
-            node,
+            literalEntry?.key ?? namedArgument ?? node,
             diagnosticCode: RefinementDiagnosticCodes.namedParameterNotDefined,
             arguments: [name],
           );
           continue;
         }
 
-        if (registerIdentifier(identifier)) {
-          namedParametersMap[identifier] = type;
-        }
+        bind(identifier, type, literalEntry?.value ?? namedArgument ?? node);
       }
     }
 
-    final returnIdentifier = annotation
-        ?.getField('returnIdentifier')
-        ?.toStringValue();
-    if (returnIdentifier != null && returnIdentifier.isNotEmpty) {
-      registerIdentifier(returnIdentifier);
-    }
-
-    final returnRecord =
-        (returnIdentifier != null && returnIdentifier.isNotEmpty) &&
-            (returnType != null)
-        ? <String, DartType>{returnIdentifier: returnType}
-        : <String, DartType>{};
-
-    final symbols = <String, DartType>{}
-      ..addAll(returnRecord)
-      ..addAll(namedParametersMap)
-      ..addAll(positionalParametersMap);
-
-    _analyzePredicate(node, symbols);
+    if (hasBindingErrors) return;
+    _analyzePredicate(node, annotation, symbols);
   }
 
-  void _analyzeValueRefinement(Annotation node, AstNode target) {
+  void _analyzeValueRefinement(
+    Annotation node,
+    AstNode target,
+    DartObject annotation,
+  ) {
     final dartType = _resolveValueType(target);
-    final identifier = _namedArgument(node, 'identifier');
-    final symbols = identifier is SimpleStringLiteral && dartType != null
-        ? {identifier.value: dartType}
-        : null;
-
-    _analyzePredicate(node, symbols);
+    if (dartType == null) return;
+    final identifier =
+        annotation.getField('identifier')?.toStringValue() ??
+        (throw const MissingRefinementParametersException(
+          'Missing identifier',
+        ));
+    _analyzePredicate(node, annotation, {identifier: dartType});
   }
 
   DartType? _resolveValueType(AstNode target) {
@@ -197,27 +235,43 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     return null;
   }
 
-  void _analyzePredicate(Annotation node, Map<String, DartType>? symbols) {
-    if (node.arguments == null) return;
-
+  void _analyzePredicate(
+    Annotation node,
+    DartObject annotation,
+    Map<String, DartType> symbols,
+  ) {
     final predicate = _namedArgument(node, 'predicate');
-    if (predicate == null) {
-      throw const MissingRefinementParametersException('Missing predicate');
-    }
-    if (predicate is StringInterpolation) {
+    if (predicate is StringInterpolation ||
+        predicate is AdjacentStrings &&
+            predicate.strings.any((part) => part is StringInterpolation)) {
       rule.reportAtNode(
         predicate,
         diagnosticCode: RefinementDiagnosticCodes.interpolationNotAllowed,
       );
       return;
     }
-    if (predicate is! SimpleStringLiteral) return;
 
-    final predicateAst = PredicateParser.parsePredicateString(predicate.value);
-    _writePredicateAst(predicateAst, node.offset);
-    if (symbols == null) {
-      throw const MissingRefinementParametersException('Missing identifier');
+    // FunctionRefinement forwards the predicate to its superclass constructor.
+    final value =
+        annotation.getField('predicate') ??
+        annotation.constructorInvocation?.namedArguments['predicate'] ??
+        (throw const MissingRefinementParametersException('Missing predicate'));
+    final predicateText = value.toStringValue();
+    if (predicateText == null) return;
+    final location = predicate ?? node;
+
+    final PredicateExpression predicateAst;
+    try {
+      predicateAst = PredicateParser.parsePredicateString(predicateText);
+    } on PredicateSyntaxException catch (error) {
+      rule.reportAtNode(
+        location,
+        diagnosticCode: RefinementDiagnosticCodes.invalidPredicate,
+        arguments: [error.message],
+      );
+      return;
     }
+    _writePredicateAst(predicateAst, node.offset);
 
     final predicateContext = PredicateAnalysisContext(
       symbols: symbols,
@@ -230,7 +284,7 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     );
     for (final error in predicateResult.errors) {
       rule.reportAtNode(
-        predicate,
+        location,
         diagnosticCode: RefinementDiagnosticCodes.invalidPredicate,
         arguments: [error.toString()],
       );
@@ -238,7 +292,7 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     if (predicateResult.isValid &&
         predicateResult.rootType != PredicateType.boolean) {
       rule.reportAtNode(
-        predicate,
+        location,
         diagnosticCode: RefinementDiagnosticCodes.predicateMustBeBoolean,
       );
     }

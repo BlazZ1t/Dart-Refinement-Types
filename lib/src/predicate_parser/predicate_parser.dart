@@ -1,4 +1,5 @@
 import 'package:antlr4/antlr4.dart';
+import 'package:dart_refinement_types/src/exceptions/predicate_analyzer_exception.dart';
 import 'package:dart_refinement_types/src/predicate_parser/generated/RefinementPredicateBaseVisitor.dart';
 import 'package:dart_refinement_types/src/predicate_parser/generated/RefinementPredicateLexer.dart';
 import 'package:dart_refinement_types/src/predicate_parser/generated/RefinementPredicateParser.dart';
@@ -7,14 +8,29 @@ import 'package:dart_refinement_types/src/predicate_parser/predicate_ast/predica
 
 final class PredicateParser {
   static PredicateExpression parsePredicateString(String predicate) {
-    final input = InputStream.fromString(predicate);
-    final lexer = RefinementPredicateLexer(input);
+    final errors = _PredicateSyntaxErrorListener();
+    final lexer = RefinementPredicateLexer(InputStream.fromString(predicate))
+      ..removeErrorListeners()
+      ..addErrorListener(errors);
     final tokens = CommonTokenStream(lexer);
-    final parser = RefinementPredicateParser(tokens);
+    final parser = RefinementPredicateParser(tokens)
+      ..removeErrorListeners()
+      ..addErrorListener(errors);
 
     final tree = parser.predicate();
+    if (errors.messages.isNotEmpty) {
+      throw PredicateSyntaxException(errors.messages.join('\n'));
+    }
 
     return _buildAst(tree);
+  }
+
+  static bool isIdentifier(String value) {
+    final lexer = RefinementPredicateLexer(InputStream.fromString(value))
+      ..removeErrorListeners();
+    final token = lexer.nextToken();
+    return token.type == RefinementPredicateLexer.TOKEN_IDENTIFIER &&
+        token.text == value;
   }
 
   static PredicateExpression _buildAst(PredicateContext tree) {
@@ -22,6 +38,22 @@ final class PredicateParser {
         _PredicateAstVisitor();
     return visitor.visitPredicate(tree) ??
         (throw StateError('The predicate did not produce an expression.'));
+  }
+}
+
+final class _PredicateSyntaxErrorListener extends BaseErrorListener {
+  final messages = <String>[];
+
+  @override
+  void syntaxError(
+    Recognizer<ATNSimulator> recognizer,
+    Object? offendingSymbol,
+    int? line,
+    int charPositionInLine,
+    String msg,
+    RecognitionException? e,
+  ) {
+    messages.add('Line $line, column ${charPositionInLine + 1}: $msg');
   }
 }
 
