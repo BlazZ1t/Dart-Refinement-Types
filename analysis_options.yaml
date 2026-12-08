@@ -15,7 +15,7 @@ include: package:lints/recommended.yaml
 
 plugins:
   dart_refinement_types:
-    path: /home/blazz1t/Projects/Dart-Refinement-Types
+    path: /Users/blazz1t/Projects/Dart-Refinement-Types
 
 # Uncomment the following section to specify additional rules.
 

@@ -8,3 +8,5 @@
 pubspec.lock
 
 docs/tasks/plans
+
+.DS_Store
