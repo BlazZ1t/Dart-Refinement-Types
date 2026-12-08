@@ -3,6 +3,7 @@ import 'package:dart_refinement_types/src/predicate_parser/predicate_ast/predica
 
 enum PredicateAnalysisErrorCode {
   undefinedIdentifier,
+  nullableIdentifierType,
   unsupportedIdentifierType,
   invalidUnaryOperand,
   invalidBinaryOperands,
@@ -31,6 +32,8 @@ final class PredicateAnalysisError {
     return switch (code) {
       PredicateAnalysisErrorCode.undefinedIdentifier =>
         '`$expression` is not defined.',
+      PredicateAnalysisErrorCode.nullableIdentifierType =>
+        '`$expression` has a nullable type. Predicates require non-nullable values.',
       PredicateAnalysisErrorCode.unsupportedIdentifierType =>
         '`$expression` has an unsupported type.',
       PredicateAnalysisErrorCode.invalidUnaryOperand =>

@@ -7,12 +7,6 @@ abstract final class RefinementDiagnosticCodes {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  static const interpolationNotAllowed = LintCode(
-    'interpolations_not_allowed',
-    'Refinement predicates cannot contain string interpolation.',
-    severity: DiagnosticSeverity.WARNING,
-  );
-
   static const invalidPredicate = LintCode(
     'invalid_refinement_predicate',
     'Invalid refinement predicate: {0}',
@@ -51,7 +45,6 @@ abstract final class RefinementDiagnosticCodes {
 
   static const all = [
     wrongRefinement,
-    interpolationNotAllowed,
     invalidPredicate,
     predicateMustBeBoolean,
     positionalParameterCountMismatch,

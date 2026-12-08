@@ -240,17 +240,6 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     DartObject annotation,
     Map<String, DartType> symbols,
   ) {
-    final predicate = _namedArgument(node, 'predicate');
-    if (predicate is StringInterpolation ||
-        predicate is AdjacentStrings &&
-            predicate.strings.any((part) => part is StringInterpolation)) {
-      rule.reportAtNode(
-        predicate,
-        diagnosticCode: RefinementDiagnosticCodes.interpolationNotAllowed,
-      );
-      return;
-    }
-
     // FunctionRefinement forwards the predicate to its superclass constructor.
     final value =
         annotation.getField('predicate') ??
@@ -258,7 +247,7 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
         (throw const MissingRefinementParametersException('Missing predicate'));
     final predicateText = value.toStringValue();
     if (predicateText == null) return;
-    final location = predicate ?? node;
+    final location = _namedArgument(node, 'predicate') ?? node;
 
     final PredicateExpression predicateAst;
     try {

@@ -1,3 +1,4 @@
+import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_analysis_context.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_error.dart';
 import 'package:dart_refinement_types/src/predicate_analyzer/predicate_type.dart';
@@ -124,6 +125,15 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
         ),
       );
       return PredicateType.invalid;
+    } else if (identifierDartType.nullabilitySuffix ==
+        NullabilitySuffix.question) {
+      _errors.add(
+        PredicateAnalysisError(
+          code: PredicateAnalysisErrorCode.nullableIdentifierType,
+          expression: expression,
+        ),
+      );
+      return PredicateType.invalid;
     } else if (identifierDartType.isDartCoreInt) {
       return PredicateType.integer;
     } else if (identifierDartType.isDartCoreBool) {
@@ -148,14 +158,15 @@ final class PredicateAstVisitorImpl extends PredicateAstVisitor<PredicateType> {
 
   @override
   PredicateType visitLengthExpression(LengthExpression expression) {
-    final expressionIdentitifierType = visit(expression.identifier);
-    if (expressionIdentitifierType != PredicateType.list) {
+    final identifierType = visit(expression.identifier);
+    if (identifierType == PredicateType.invalid) return PredicateType.invalid;
+    if (identifierType != PredicateType.list) {
       _errors.add(
         PredicateAnalysisError(
           code: PredicateAnalysisErrorCode.lengthRequiresList,
           expression: expression,
           expected: PredicateType.list,
-          actual: expressionIdentitifierType,
+          actual: identifierType,
         ),
       );
       return PredicateType.invalid;

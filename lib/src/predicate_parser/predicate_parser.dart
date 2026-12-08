@@ -122,7 +122,15 @@ final class _PredicateAstVisitor
   PredicateExpression visitPrimary(PrimaryContext ctx) {
     final integer = ctx.INTEGER();
     if (integer != null) {
-      return IntegerLiteral(int.parse(integer.symbol.text!));
+      final token = integer.symbol;
+      final value = int.tryParse(token.text!);
+      if (value == null) {
+        throw PredicateSyntaxException(
+          'Line ${token.line}, column ${token.charPositionInLine + 1}: '
+          'Integer literal is out of range.',
+        );
+      }
+      return IntegerLiteral(value);
     }
 
     final boolean = ctx.BOOLEAN();

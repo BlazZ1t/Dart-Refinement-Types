@@ -37,7 +37,7 @@ void main() {
   // We now this only at runtime which makes sense
   // On the right is the x < 11
   // This is actually unsafe.
-  variableLessThanTen = addOne(variableLessThanTen);
+  variableLessThanTen = addOne(variableLessThanTen, z: 1);
 
   /// Assume input comes in the value of which we don't know
   @Refinement(identifier: 'x', predicate: 'x < 10')
@@ -103,13 +103,15 @@ void main() {
   print(filledItems);
 }
 
+const value = '20';
+
 /// We can accept both named and positional parameters into functions
 @FunctionRefinement(
   parameters: ['x'],
   namedParameters: {'z': 'innerIdentifier'},
   returnIdentifier: 'y',
-  predicate: 'y > x && x + innerIdentifier',
+  predicate: 'y > x && x == innerIdentifier',
 )
-int addOne(nat x, {nat? z}) {
-  return x + (z ?? 1);
+int addOne(nat x, {required nat z}) {
+  return x + z;
 }
