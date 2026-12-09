@@ -20,9 +20,11 @@ final class RefinementAnalysisRule extends MultiAnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    registry.addAnnotation(
-      this,
-      RefinementVisitor(rule: this, context: context),
-    );
+    final visitor = RefinementVisitor(rule: this, context: context);
+    registry.addAnnotation(this, visitor);
+    registry.addVariableDeclaration(this, visitor);
+    registry.addFormalParameterList(this, visitor);
+    registry.addFunctionDeclaration(this, visitor);
+    registry.addMethodDeclaration(this, visitor);
   }
 }
