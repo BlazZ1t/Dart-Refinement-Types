@@ -17,6 +17,8 @@ import 'package:dart_refinement_types/src/predicate_analyzer/predicate_type.dart
 import 'package:dart_refinement_types/src/predicate_parser/predicate_ast/predicate_ast.dart';
 import 'package:dart_refinement_types/src/predicate_parser/predicate_parser.dart';
 import 'package:dart_refinement_types/src/refinement_visitor/refinement_predicate.dart';
+import 'package:dart_refinement_types/src/verification/initializer_condition.dart';
+import 'package:dart_refinement_types/src/verification/verification_condition.dart';
 
 class RefinementVisitor extends SimpleAstVisitor<void> {
   RefinementVisitor({required this.rule, required this.context});
@@ -28,8 +30,17 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
   final RuleContext context;
 
   final _declaredPredicates = <Annotation, List<RefinementPredicate>>{};
+  final _visitedAnnotations = <Annotation>{};
   final _typePredicates = <Element, List<RefinementPredicate>>{};
   final _aliasPredicates = <TypeAliasElement, List<RefinementPredicate>>{};
+  final _requirements = <Element, List<RefinementPredicate>>{};
+  final _verificationConditions = <Element, VerificationCondition>{};
+
+  List<RefinementPredicate> requirementsFor(Element element) =>
+      _requirements[element.baseElement] ?? const [];
+
+  List<VerificationCondition> get verificationConditions =>
+      List.unmodifiable(_verificationConditions.values);
 
   List<RefinementPredicate> predicatesDeclaredAt(Annotation annotation) =>
       List.unmodifiable(_declaredPredicates[annotation] ?? const []);
@@ -41,12 +52,17 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitAnnotation(Annotation node) {
+    if (!_visitedAnnotations.add(node)) return;
     final annotation = node.elementAnnotation?.computeConstantValue();
     if (annotation == null) return;
     final name = _refinementName(annotation);
     if (name == null || !_hasValidArguments(annotation, node.arguments)) return;
 
-    final target = node.parent;
+    final target = switch (node.parent) {
+      FieldDeclaration(:final fields) => fields,
+      TopLevelVariableDeclaration(:final variables) => variables,
+      final parent => parent,
+    };
     if (name == 'Refinement' &&
         (target is VariableDeclarationList || target is TypeAlias)) {
       _analyzeValueRefinement(node, target, annotation);
@@ -122,10 +138,42 @@ class RefinementVisitor extends SimpleAstVisitor<void> {
     final parent = node.parent;
     if (parent is! VariableDeclarationList) return;
     final type = parent.type;
-    if (type == null && !_hasUnambiguousInferredAlias(node, element.type)) {
-      return;
+    final binding = (element: element, type: element.type);
+    if (type != null || _hasUnambiguousInferredAlias(node, element.type)) {
+      _collectTypePredicates(binding, type, node);
     }
-    _collectTypePredicates((element: element, type: element.type), type, node);
+    final explicit = <RefinementPredicate>[];
+    final metadata = switch (parent.parent) {
+      FieldDeclaration(:final metadata) ||
+      TopLevelVariableDeclaration(:final metadata) => metadata,
+      _ => parent.metadata,
+    };
+    for (final annotation in metadata) {
+      // The two registry callbacks may visit the declaration and its metadata
+      // in either order. Validate each annotation only once.
+      visitAnnotation(annotation);
+      explicit.addAll(
+        predicatesDeclaredAt(annotation).where(
+          (predicate) => predicate.bindings.values.single.element == element,
+        ),
+      );
+    }
+    final requirements = [...explicit, ...typePredicatesFor(element)];
+    if (requirements.isEmpty) return;
+    _requirements[element.baseElement] = List.unmodifiable(requirements);
+    if (node.initializer case final initializer?) {
+      _verificationConditions[element.baseElement] = initializerCondition(
+        initializer: initializer,
+        destination: binding,
+        bindingLocation: (
+          path: requirements.first.checkLocation.path,
+          offset: node.name.offset,
+          length: node.name.length,
+        ),
+        requirements: requirements,
+        typePredicatesFor: typePredicatesFor,
+      );
+    }
   }
 
   @override

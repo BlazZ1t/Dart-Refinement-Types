@@ -13,6 +13,8 @@ import 'package:dart_refinement_types/src/analyzer_rules/refinement_analysis_rul
 import 'package:dart_refinement_types/src/analyzer_rules/refinement_diagnostic_codes.dart';
 import 'package:dart_refinement_types/src/refinement_visitor/refinement_predicate.dart';
 import 'package:dart_refinement_types/src/refinement_visitor/refinement_visitor.dart';
+import 'package:dart_refinement_types/src/verification/smt_emitter.dart';
+import 'package:dart_refinement_types/src/verification/verification_condition.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -56,6 +58,212 @@ void main() {
       ..reporter = context.definingUnit.diagnosticReporter;
     return (context, RefinementVisitor(rule: rule, context: context));
   }
+
+  test('builds separate initializer checks with only incoming facts', () async {
+    const source = '''
+import 'package:dart_refinement_types/dart_refinement_types.dart';
+import 'dependency.dart';
+
+@Refinement(identifier: 'n', predicate: 'n < 2')
+Nat positive = 1, negative = -1;
+
+void check(final Nat input) {
+  @Refinement(identifier: 'x', predicate: 'x >= 1')
+  int safe = input;
+  @Refinement(identifier: 'x', predicate: 'x > 1')
+  int unsafe = input;
+  @Refinement(identifier: 'x', predicate: 'x < 0')
+  Nat pending;
+  @Refinement(identifier: 'x', predicate: 'x < 0')
+  int unsupported = input + 1;
+}
+''';
+    File('${directory.path}/dependency.dart').writeAsStringSync('''
+import 'package:dart_refinement_types/dart_refinement_types.dart';
+@Refinement(identifier: 'n', predicate: 'n > 0')
+typedef Nat = int;
+''');
+    File('${directory.path}/conditions.dart').writeAsStringSync(source);
+    final (context, visitor) = await resolve('conditions.dart');
+    final [
+      top as TopLevelVariableDeclaration,
+      function as FunctionDeclaration,
+    ] = context.definingUnit.unit.declarations;
+    visitor.visitFormalParameterList(function.functionExpression.parameters!);
+    final body = function.functionExpression.body as BlockFunctionBody;
+    final locals = [
+      for (final statement
+          in body.block.statements.whereType<VariableDeclarationStatement>())
+        ...statement.variables.variables,
+    ];
+    for (final variable in [...top.variables.variables, ...locals]) {
+      visitor.visitVariableDeclaration(variable);
+    }
+    visitor.visitAnnotation(top.metadata.single);
+    expect(visitor.predicatesDeclaredAt(top.metadata.single), hasLength(2));
+    final [positive, negative, safe, unsafe, unsupported] =
+        visitor.verificationConditions;
+    expect(context.listener.diagnostics, isEmpty);
+    expect(negative.assumptions.single.ast.toString(), 'value == -1');
+    expect(negative.goal.map((predicate) => predicate.ast.toString()), [
+      'n < 2',
+      'n > 0',
+    ]);
+    expect(
+      visitor.requirementsFor(locals[2].declaredFragment!.element),
+      hasLength(2),
+    );
+    expect(safe.assumptions.single.ast.toString(), 'n > 0');
+    expect(unsafe.goal.single.ast.toString(), 'x > 1');
+    expect(_textAt(source, safe.location), "'x >= 1'");
+
+    final script = SmtEmitter.emit(safe);
+    expect(script.text, '''
+(declare-const v0 Int)
+(define-fun p0 ((a0 Int)) Bool (> a0 0))
+(define-fun p1 ((a0 Int)) Bool (>= a0 1))
+(assert (p0 v0))
+(assert (not (p1 v0)))
+(check-sat)
+''');
+    expect(SmtEmitter.emit(safe).text, script.text);
+    expect(
+      script.sourceAtLine(1)?.origin,
+      safe.bindings.values.single.location,
+    );
+    final importedSource = script.sourceAtLine(2)!;
+    expect(importedSource.origin.path, '${directory.path}/dependency.dart');
+    expect(importedSource.checkLocation, safe.location);
+    expect(script.sourceAtLine(5)?.origin, safe.goal.single.origin);
+    expect(script.sourceAtLine(7), isNull);
+    expect(
+      () => SmtEmitter.emit(unsupported),
+      throwsA(same(unsupported.issue)),
+    );
+
+    await _expectZ3(script, 'unsat');
+    await _expectZ3(SmtEmitter.emit(unsafe), 'sat');
+    await _expectZ3(SmtEmitter.emit(positive), 'unsat');
+    await _expectZ3(SmtEmitter.emit(negative), 'sat');
+  });
+
+  test(
+    'emits one length per binding and reuses predicate definitions',
+    () async {
+      const source = '''
+import 'package:dart_refinement_types/dart_refinement_types.dart';
+
+@Refinement(identifier: 'xs', predicate: 'length(xs) <= 3 && length(xs) >= 1')
+typedef Short = List<int>;
+
+class Example {
+  @Refinement(identifier: 'items', predicate: 'length(items) == 2')
+  Short field = [1, 2];
+}
+
+void check(Short first, Short second) {}
+''';
+      File('${directory.path}/lists.dart').writeAsStringSync(source);
+      final (context, visitor) = await resolve('lists.dart');
+      final declarations = context.definingUnit.unit.declarations;
+      final classDeclaration = declarations[1] as ClassDeclaration;
+      final field = classDeclaration.body.members
+          .whereType<FieldDeclaration>()
+          .single;
+      visitor.visitVariableDeclaration(field.fields.variables.single);
+      final fieldScript = SmtEmitter.emit(
+        visitor.verificationConditions.single,
+      );
+      expect(fieldScript.text, contains('(assert (>= v0 0))'));
+      expect('(declare-const'.allMatches(fieldScript.text), hasLength(1));
+      expect(visitor.verificationConditions.single.goal, hasLength(2));
+      await _expectZ3(fieldScript, 'unsat');
+
+      final function = declarations.last as FunctionDeclaration;
+      final parameters = function.functionExpression.parameters!;
+      visitor.visitFormalParameterList(parameters);
+      final elements = parameters.parameters.map(
+        (parameter) => parameter.declaredFragment!.element,
+      );
+      final [first, second] = [
+        for (final element in elements)
+          visitor.typePredicatesFor(element).single,
+      ];
+      final condition = VerificationCondition(
+        bindings: {
+          for (final predicate in [first, second])
+            predicate.bindings.values.single.element.baseElement: (
+              type: predicate.bindings.values.single.type,
+              location: predicate.checkLocation,
+            ),
+        },
+        assumptions: [first],
+        goal: [second],
+        location: second.checkLocation,
+      );
+      final script = SmtEmitter.emit(condition);
+      expect(script.text, '''
+(declare-const v0 Int)
+(declare-const v1 Int)
+(define-fun p0 ((a0 Int)) Bool (and (<= a0 3) (>= a0 1)))
+(assert (>= v0 0))
+(assert (>= v1 0))
+(assert (p0 v0))
+(assert (not (p0 v1)))
+(check-sat)
+''');
+      await _expectZ3(script, 'sat');
+    },
+  );
+
+  test(
+    'keeps grouping, uses Euclidean division, and rejects unknown divisors',
+    () async {
+      const source = '''
+import 'package:dart_refinement_types/dart_refinement_types.dart';
+void check() {
+  @Refinement(identifier: 'x', predicate: 'x / 3 == -3 && x / -3 == 3 && x % -3 == 2 && x - (3 - 2) == -8')
+  int signed = -7;
+  @Refinement(identifier: 'x', predicate: 'x / 0 == 0')
+  int zero = 1;
+  @Refinement(identifier: 'x', predicate: 'x % x == 0')
+  int symbolic = 1;
+  @Refinement(identifier: 'value', predicate: '!value')
+  bool boolean = false;
+}
+''';
+      File('${directory.path}/arithmetic.dart').writeAsStringSync(source);
+      final (context, visitor) = await resolve('arithmetic.dart');
+      final function =
+          context.definingUnit.unit.declarations.single as FunctionDeclaration;
+      final body = function.functionExpression.body as BlockFunctionBody;
+      for (final statement
+          in body.block.statements.whereType<VariableDeclarationStatement>()) {
+        visitor.visitVariableDeclaration(statement.variables.variables.single);
+      }
+      final [signed, zero, symbolic, boolean] = visitor.verificationConditions;
+      final script = SmtEmitter.emit(signed);
+      expect(script.text, contains('(div a0 (- 3))'));
+      expect(script.text, contains('(mod a0 (- 3))'));
+      expect(script.text, contains('(- a0 (- 3 2))'));
+      for (final condition in [zero, symbolic]) {
+        expect(
+          () => SmtEmitter.emit(condition),
+          throwsA(
+            isA<UnverifiableExpression>().having(
+              (issue) => issue.source.checkLocation,
+              'check location',
+              condition.location,
+            ),
+          ),
+        );
+      }
+      final boolScript = SmtEmitter.emit(boolean);
+      expect(boolScript.text, contains('(declare-const v0 Bool)'));
+      await _expectZ3(script, 'unsat');
+      await _expectZ3(boolScript, 'unsat');
+    },
+  );
 
   test('binds imported typedef predicates to independent values', () async {
     const dependency = '''
@@ -278,6 +486,21 @@ void declareValues() {
 
 String _textAt(String source, RefinementLocation location) =>
     source.substring(location.offset, location.offset + location.length);
+
+// Keep Dart-only tests runnable without Z3. Set Z3_PATH to check the queries
+// against the real solver as well.
+Future<void> _expectZ3(SmtScript script, String expected) async {
+  final executable = Platform.environment['Z3_PATH'];
+  if (executable == null) return;
+  final process = await Process.start(executable, ['-smt2', '-in', '-T:2']);
+  final output = process.stdout.transform(utf8.decoder).join();
+  final errors = process.stderr.transform(utf8.decoder).join();
+  process.stdin.write(script.text);
+  await process.stdin.close();
+  expect(await process.exitCode, 0);
+  expect(await errors, isEmpty);
+  expect((await output).trim(), expected);
+}
 
 final class _Context implements RuleContext {
   _Context(this.result) {
